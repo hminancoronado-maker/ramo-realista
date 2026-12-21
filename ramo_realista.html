@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ramo de lirios y rosas</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #08080b; color: #ead9e3;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 10px; font: 13px system-ui, sans-serif; }
+    .picture { width: min(100vw, calc((100dvh - 52px) * .72)); aspect-ratio: 18 / 25;
+      overflow: hidden; background: #050505; border-radius: 12px; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .controls { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+    button { color: inherit; background: #261c25; border: 1px solid #50394a;
+      border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+    input { accent-color: #e985b2; }
+  </style>
+</head>
+<body>
+  <div class="picture"><canvas id="scene" width="720" height="1000" aria-label="Ramo animado de lirios rosas y rosas"></canvas></div>
+  <div class="controls">
+    <button id="pause">Pausar</button><button id="restart">Reiniciar</button>
+    <label><input type="checkbox" id="ascii" checked> Textura ASCII</label>
+  </div>
+<script>
+(() => {
+  "use strict";
+  const canvas = document.getElementById("scene"), ctx = canvas.getContext("2d");
+  const W=720, H=1000, TAU=Math.PI*2, GOLD=Math.PI*(3-Math.sqrt(5));
+  let seed=4;
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+  const mul=(a,t)=>[a[0]*t,a[1]*t,a[2]*t];
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const unit=a=>mul(a,1/(Math.sqrt(dot(a,a))||1));
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
+  const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+  const direction=(p,a)=>[Math.sin(p)*Math.sin(a),Math.cos(p),Math.sin(p)*Math.cos(a)];
+  function frame(axis) {
+    const u=unit(cross(Math.abs(axis[1])>.9?[0,0,1]:[0,1,0],axis));
+    return [u,unit(cross(axis,u))];
+  }
+  function local(o,a,u,v,x,y,z) {return add(o,add(mul(u,x),add(mul(a,y),mul(v,z))));}
+  const points=[];
+  function point(p,n,c,kind) {points.push(p[0],p[1],p[2],n[0],n[1],n[2],c[0],c[1],c[2],kind);}
+  // A shaded surface sampled into small colored points.
+  function surface(rows,cols,shape,color,kind) {
+    const step=.0005;
+    for(let i=0;i<rows;i++) for(let j=0;j<cols;j++) {
+      const s=(i+.5)/rows, v=(j+.5)/cols*2-1;
+      const p=shape(s,v);
+      const ds=sub(shape(s+step,v),shape(s-step,v));
+      const dv=sub(shape(s,v+step),shape(s,v-step));
+      point(p,unit(cross(ds,dv)),color(s,v),kind);
+    }
+  }
+  const center=[0,.58,0], lilies=[];
+  for(const [count,polar,offset] of [[3,27,30],[6,70,0]]) {
+    for(let k=0;k<count;k++)
+      lilies.push(direction((polar+(rand()-.5)*5)*Math.PI/180,TAU*k/count+offset*Math.PI/180));
+  }
+  const pink=[248,76,153], pale=[255,226,241], dark=[133,8,65];
+  for(const axis of lilies) {
+    const [u,v]=frame(axis), o=add(center,mul(axis,1.16)), spin=rand()*TAU;
+    for(let k=0;k<6;k++) {
+      const a=spin+k*TAU/6, ca=Math.cos(a), sa=Math.sin(a), len=k%2? .92:1.04;
+      surface(76,32,(s,w)=>{
+        const q=clamp(s), shape=Math.pow(Math.max(0,Math.sin(Math.PI*(.035+.965*q))),.78);
+        const r=.025+len*q, width=.30*shape*w;
+        const lift=.10+.43*Math.sin(q*Math.PI*.84)-.16*q*q
+          +.16*w*w*shape-.045*Math.exp(-w*w*35)*shape
+          +.035*Math.sin(19*q+Math.sign(w))*w*w*shape;
+        return local(o,axis,u,v,r*ca-width*sa,lift,r*sa+width*ca);
+      },(s,w)=>{
+        let c=mix(dark,pink,smooth(s*2.8));
+        c=mix(c,pale,clamp(.86*Math.pow(Math.abs(w),5)+.70*smooth((s-.78)/.22)));
+        if(s<.17) c=mix(c,[181,189,86],(1-s/.17)*.82);
+        const vein=.95+.05*Math.cos(w*39+s*5);
+        return mul(c,vein);
+      },1);
+      // Flecks and dew on each petal.
+      for(let d=0;d<95;d++) {
+        const s=.19+rand()*.51,w=(rand()-.5)*1.35;
+        const sh=Math.pow(Math.sin(Math.PI*(.035+.965*s)),.78);
+        const r=.025+len*s, width=.30*sh*w;
+        const lift=.10+.43*Math.sin(s*Math.PI*.84)-.16*s*s
+          +.16*w*w*sh-.045*Math.exp(-w*w*35)*sh
+          +.035*Math.sin(19*s+Math.sign(w))*w*w*sh;
+        const p=local(o,axis,u,v,r*ca-width*sa,lift+.008,r*sa+width*ca);
+        point(p,axis,[105+rand()*36,4,44],4);
+        if(d%18===0) point(add(p,mul(axis,.012)),axis,[214,241,255],5);
+      }
+    }
+    // Filaments and pollen-covered anthers.
+    for(let k=0;k<6;k++) {
+      const a=TAU*k/6+spin, x=Math.cos(a)*.24,z=Math.sin(a)*.24;
+      for(let i=0;i<65;i++) for(let j=0;j<5;j++) {
+        const s=i/64,b=j*TAU/5;
+        const p=local(o,axis,u,v,x*s+.013*Math.cos(b),.12+.67*s,z*s+.013*Math.sin(b));
+        point(p,axis,[221,214,144],2);
+      }
+      const tip=local(o,axis,u,v,x,.79,z);
+      for(let i=0;i<100;i++) {
+        const b=rand()*TAU,h=rand()*2-1,r=Math.sqrt(1-h*h);
+        const n=[r*Math.cos(b),h,r*Math.sin(b)];
+        point(add(tip,[n[0]*.075,n[1]*.038,n[2]*.038]),n,[182,77,22],2);
+      }
+    }
+  }
+  // Spiral roses between the lilies.
+  const roses=[];
+  for(let i=0;i<400 && roses.length<15;i++) {
+    const y=1-1.30*(i+.5)/400, a=i*GOLD;
+    const axis=[Math.sqrt(1-y*y)*Math.sin(a),y,Math.sqrt(1-y*y)*Math.cos(a)];
+    if(lilies.some(b=>dot(axis,b)>Math.cos(.43)) || roses.some(b=>dot(axis,b)>Math.cos(.46))) continue;
+    roses.push(axis);
+  }
+  roses.forEach((axis,index)=>{
+    const [u,v]=frame(axis),o=add(center,mul(axis,1.12));
+    const cream=index%5<2, low=cream?[126,77,40]:[104,36,54];
+    const high=cream?[255,227,182]:[244,145,159];
+    for(let k=0;k<19;k++) {
+      const q=k/18,a=k*GOLD,span=1.20-.34*q;
+      surface(23,22,(s,w)=>{
+        const t=.20+.80*clamp(s),theta=a+w*span;
+        const r=.025+.11*q+(.06+.33*q)*t*(1-.16*w*w);
+        const h=(.45-.16*q)*t*(1-.19*w*w)-.045*q*t*t;
+        return local(o,axis,u,v,r*Math.cos(theta),h,r*Math.sin(theta));
+      },(s,w)=>mix(low,high,clamp(.18+.65*s+.17*Math.pow(Math.abs(w),4))),3);
+    }
+  });
+  // Dark green leaves with a raised central vein.
+  for(let k=0;k<55;k++) {
+    const y=.86-1.31*(k+.5)/55,a=k*GOLD;
+    const axis=[Math.sqrt(1-y*y)*Math.sin(a),y,Math.sqrt(1-y*y)*Math.cos(a)];
+    if(lilies.some(b=>dot(axis,b)>.94)) continue;
+    const [u,v]=frame(axis),len=.77+rand()*.34;
+    surface(55,13,(s,w)=>{
+      const t=clamp(s),width=.18*Math.sin(Math.PI*t);
+      return local(center,axis,u,v,w*width,1.14+len*t,.20*t*t+.05*Math.abs(w));
+    },(s,w)=>mix([15,43,24],[100,151,69],clamp(.35+.35*s-.27*Math.exp(-w*w*40))),6);
+  }
+  // Folded pink wrapping paper.
+  for(let layer=0;layer<2;layer++) {
+    surface(150,560,(s,v)=>{
+      const a=(v+1)*Math.PI,t=clamp(s),fold=Math.sin((5+layer)*a+layer*.9);
+      const r=(.32+1.83*Math.pow(t,1.48)+.24*Math.exp(-t*23))*(1+.10*t*fold)+layer*.035;
+      return [r*Math.sin(a),-3.30+3.45*t+.26*Math.pow(t,5)*fold-layer*.07,r*Math.cos(a)];
+    },(s,v)=>{
+      const a=(v+1)*Math.PI,fold=Math.sin((5+layer)*a+layer*.9);
+      return mix([137,55,86],[255,186,210],clamp(.61+.20*fold+.17*s));
+    },7);
+  }
+  // Satin band and bow.
+  surface(20,180,(s,v)=>{
+    const a=(v+1)*Math.PI,r=.40+.015*Math.sin(s*5);
+    return [r*Math.sin(a),-2.78+.22*s,r*Math.cos(a)];
+  },s=>mix([165,103,124],[255,222,215],.55+.40*Math.sin(s*Math.PI)),8);
+  for(const sign of [-1,1]) {
+    surface(100,12,(s,w)=>{
+      const a=s*TAU;
+      return [sign*.32*(1-Math.cos(a)),-2.66+.19*Math.sin(a)+w*.075,.45+.10*Math.sin(a)];
+    },(s,w)=>mix([173,111,130],[255,227,221],.55+.4*Math.abs(w)),8);
+    surface(48,10,(s,w)=>[sign*(.04+.30*s)+w*.08,-2.66-.54*s,.47+.05*s],
+      (s,w)=>mix([177,113,134],[255,221,216],.58+.3*Math.abs(w)),8);
+  }
+  // Blue morpho butterfly, sampled in local coordinates.
+  for(const sign of [-1,1]) {
+    for(let wing=0;wing<2;wing++) {
+      for(let i=0;i<56;i++) for(let j=0;j<27;j++) {
+        const s=(i+.5)/56,w=(j+.5)/27*2-1;
+        const width=Math.sin(Math.PI*s)*(.21+.04*wing);
+        const x=sign*(.035+(.70-.18*wing)*s);
+        const y=(wing===0?.19:-.21)*s+width*w;
+        const c=Math.abs(w)>.78||s>.94?[25,38,88]:
+          mix([24,83,204],[113,224,255],.48+.36*Math.sin(15*s+5*w));
+        point([x,y,0],[0,0,1],c,9);
+      }
+    }
+  }
+  for(let i=0;i<90;i++) {
+    const s=i/89;
+    for(let j=0;j<8;j++) {
+      const a=j*TAU/8,r=.032*Math.sin(Math.PI*s);
+      point([r*Math.cos(a),-.28+.55*s,r*Math.sin(a)],[Math.cos(a),0,Math.sin(a)],[40,32,54],9);
+    }
+  }
+  const data=new Float32Array(points);
+  points.length=0;
+  // Project the scene onto a character grid with a depth buffer.
+  const cellW=4,cellH=5,cols=W/cellW,rows=H/cellH,N=cols*rows;
+  const depth=new Float32Array(N), red=new Uint8Array(N), green=new Uint8Array(N),
+        blue=new Uint8Array(N), material=new Uint8Array(N);
+  const chars=[" ","~;","i1","@","·","o",";,","=:","~","<>"];
+  const key=unit([-.5,.68,.54]),rim=unit([.8,.35,.1]);
+  const ascii=document.getElementById("ascii");
+  let time=0,playing=true,last=0;
+  function render(t) {
+    const yaw=Math.PI/6+t*TAU/24+.38*Math.sin(t*TAU/24);
+    const cy=Math.cos(yaw),sy=Math.sin(yaw),ct=Math.cos(.42),st=Math.sin(.42);
+    const close=smooth((Math.sin(t*TAU/8-.7)-.22)/.78);
+    const zoom=1+.47*close, panY=-.14+.97*close;
+    const focal=1850*zoom;
+    const flyA=t*.83+1.1, flap=.42+.64*Math.sin(t*TAU*2.2);
+    const fc=Math.cos(flap),fs=Math.sin(flap);
+    const fx=2.04*Math.cos(flyA),fy=1.03+.55*Math.sin(flyA*1.7),fz=2.04*Math.sin(flyA);
+    depth.fill(-Infinity);
+    for(let i=0;i<data.length;i+=10) {
+      let vx=data[i],vy=data[i+1],vz=data[i+2];
+      if(data[i+9]===9) {
+        vz+=Math.abs(vx)*fs+fz;vx=vx*fc+fx;vy+=fy;
+      }
+      const x=vx*cy+vz*sy,z=-vx*sy+vz*cy;
+      const y=vy*ct-z*st,d=vy*st+z*ct;
+      const scale=focal/(17-d),px=W*.5+x*scale,py=H*.49-(y-panY)*scale;
+      const col=Math.floor(px/cellW),row=Math.floor(py/cellH);
+      if(col<0||col>=cols||row<0||row>=rows) continue;
+      const n=row*cols+col;
+      if(d<=depth[n]) continue;
+      depth[n]=d;
+      const nx=data[i+3]*cy+data[i+5]*sy,nz=-data[i+3]*sy+data[i+5]*cy;
+      const ny=data[i+4]*ct-nz*st,nd=data[i+4]*st+nz*ct;
+      const facing=nd<0?-1:1;
+      const light=clamp((facing*(nx*key[0]+ny*key[1]+nd*key[2])+.32)/1.32);
+      const edge=Math.max(0,facing*(nx*rim[0]+ny*rim[1]+nd*rim[2]))*(1-Math.abs(nd))**2;
+      const kind=data[i+9],ambient=kind===7?.50:kind===6?.38:.48;
+      let brightness=ambient+(.98-ambient)*light+.23*edge;
+      if(kind===5||kind===9) brightness=1.15;
+      red[n]=Math.min(255,data[i+6]*brightness);
+      green[n]=Math.min(255,data[i+7]*brightness);
+      blue[n]=Math.min(255,data[i+8]*brightness);
+      material[n]=kind;
+    }
+    ctx.fillStyle="#050505";ctx.fillRect(0,0,W,H);
+    ctx.font="bold 4px Consolas, monospace";ctx.textBaseline="top";
+    const texture=ascii.checked;
+    for(let n=0;n<N;n++) {
+      if(depth[n]===-Infinity) continue;
+      const x=(n%cols)*cellW,y=Math.floor(n/cols)*cellH;
+      const r=red[n],g=green[n],b=blue[n];
+      if(texture) {
+        ctx.fillStyle="rgb("+Math.round(r*.58)+","+Math.round(g*.58)+","+Math.round(b*.58)+")";
+        ctx.fillRect(x,y,cellW,cellH);
+        const word=chars[material[n]],ch=word[(n+Math.floor(n/cols)*3)%word.length];
+        ctx.fillStyle="rgb("+r+","+g+","+b+")";ctx.fillText(ch,x,y);
+        ctx.fillStyle="rgba(0,0,0,.12)";ctx.fillRect(x,y+cellH-1,cellW,1);
+      } else {
+        ctx.fillStyle="rgb("+r+","+g+","+b+")";ctx.fillRect(x,y,cellW,cellH);
+      }
+    }
+  }
+  function tick(now) {
+    if(!last) last=now;
+    const dt=Math.min(.1,(now-last)/1000);last=now;
+    if(playing) {time+=dt;render(time);}
+    requestAnimationFrame(tick);
+  }
+  document.getElementById("pause").onclick=e=>{
+    playing=!playing;e.currentTarget.textContent=playing?"Pausar":"Reproducir";
+  };
+  document.getElementById("restart").onclick=()=>{
+    time=0;playing=true;document.getElementById("pause").textContent="Pausar";render(0);
+  };
+  ascii.onchange=()=>render(time);
+  render(0);requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
